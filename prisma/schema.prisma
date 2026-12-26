@@ -1,0 +1,263 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  MANAGER
+  STAFF
+}
+
+enum SaleStatus {
+  COMPLETED
+  PENDING
+  CANCELLED
+}
+
+enum InventoryMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+  SALE
+  PURCHASE
+  RETURN
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  RECEIVED
+  CANCELLED
+}
+
+enum AlgorithmType {
+  MOVING_AVERAGE
+  EOQ
+  ROP
+  ABC
+  RECOMMENDATION
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(120)
+  email        String   @unique @db.VarChar(180)
+  passwordHash String   @map("password_hash")
+  businessName String   @map("business_name") @db.VarChar(160)
+  role         UserRole @default(OWNER)
+  phone        String?  @db.VarChar(30)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  categories         Category[]
+  products           Product[]
+  sales              Sale[]
+  inventoryMovements InventoryMovement[]
+  suppliers          Supplier[]
+  purchaseOrders     PurchaseOrder[]
+  algorithmResults   AlgorithmResult[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model Category {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  name        String    @db.VarChar(100)
+  description String?   @db.Text
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([userId, name])
+  @@index([userId, deletedAt])
+  @@map("categories")
+}
+
+model Product {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  categoryId    String    @map("category_id") @db.Uuid
+  name          String    @db.VarChar(180)
+  sku           String    @db.VarChar(64)
+  purchasePrice Decimal   @map("purchase_price") @db.Decimal(15, 2)
+  sellingPrice  Decimal   @map("selling_price") @db.Decimal(15, 2)
+  stock         Int       @default(0)
+  minStock      Int       @default(5) @map("min_stock")
+  description   String?   @db.Text
+  deletedAt     DateTime? @map("deleted_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  saleItems          SaleItem[]
+  inventoryMovements InventoryMovement[]
+  purchaseOrderItems PurchaseOrderItem[]
+  algorithmResults   AlgorithmResult[]
+
+  @@unique([userId, sku])
+  @@index([userId, deletedAt])
+  @@index([userId, categoryId])
+  @@index([userId, name])
+  @@index([userId, stock])
+  @@map("products")
+}
+
+model Sale {
+  id            String     @id @default(uuid()) @db.Uuid
+  userId        String     @map("user_id") @db.Uuid
+  invoiceNumber String     @unique @map("invoice_number") @db.VarChar(64)
+  saleDate      DateTime   @default(now()) @map("sale_date")
+  totalAmount   Decimal    @map("total_amount") @db.Decimal(15, 2)
+  totalCost     Decimal    @map("total_cost") @db.Decimal(15, 2)
+  grossProfit   Decimal    @map("gross_profit") @db.Decimal(15, 2)
+  status        SaleStatus @default(COMPLETED)
+  paymentMethod String     @default("CASH") @map("payment_method") @db.VarChar(40)
+  notes         String?    @db.Text
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items SaleItem[]
+
+  @@index([userId, saleDate])
+  @@index([userId, status])
+  @@map("sales")
+}
+
+model SaleItem {
+  id        String   @id @default(uuid()) @db.Uuid
+  saleId    String   @map("sale_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  quantity  Int
+  unitPrice Decimal  @map("unit_price") @db.Decimal(15, 2)
+  unitCost  Decimal  @map("unit_cost") @db.Decimal(15, 2)
+  subtotal  Decimal  @db.Decimal(15, 2)
+  profit    Decimal  @db.Decimal(15, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+model InventoryMovement {
+  id            String                @id @default(uuid()) @db.Uuid
+  userId        String                @map("user_id") @db.Uuid
+  productId     String                @map("product_id") @db.Uuid
+  type          InventoryMovementType
+  quantity      Int
+  stockBefore   Int                   @map("stock_before")
+  stockAfter    Int                   @map("stock_after")
+  referenceType String?               @map("reference_type") @db.VarChar(40)
+  referenceId   String?               @map("reference_id") @db.Uuid
+  reason        String?               @db.Text
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([productId, createdAt])
+  @@index([userId, type])
+  @@map("inventory_movements")
+}
+
+model Supplier {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  name         String    @db.VarChar(160)
+  contactName  String?   @map("contact_name") @db.VarChar(120)
+  phone        String?   @db.VarChar(30)
+  email        String?   @db.VarChar(180)
+  address      String?   @db.Text
+  leadTimeDays Int       @default(3) @map("lead_time_days")
+  deletedAt    DateTime? @map("deleted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+
+  @@index([userId, deletedAt])
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id           String              @id @default(uuid()) @db.Uuid
+  userId       String              @map("user_id") @db.Uuid
+  supplierId   String              @map("supplier_id") @db.Uuid
+  orderNumber  String              @unique @map("order_number") @db.VarChar(64)
+  orderDate    DateTime            @default(now()) @map("order_date")
+  expectedDate DateTime?           @map("expected_date")
+  receivedDate DateTime?           @map("received_date")
+  totalAmount  Decimal             @map("total_amount") @db.Decimal(15, 2)
+  status       PurchaseOrderStatus @default(ORDERED)
+  notes        String?             @db.Text
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  supplier Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  items    PurchaseOrderItem[]
+
+  @@index([userId, orderDate])
+  @@index([userId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  purchaseOrderId String   @map("purchase_order_id") @db.Uuid
+  productId       String   @map("product_id") @db.Uuid
+  quantity        Int
+  unitCost        Decimal  @map("unit_cost") @db.Decimal(15, 2)
+  subtotal        Decimal  @db.Decimal(15, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product       Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([purchaseOrderId])
+  @@index([productId])
+  @@map("purchase_order_items")
+}
+
+model AlgorithmResult {
+  id               String        @id @default(uuid()) @db.Uuid
+  userId           String        @map("user_id") @db.Uuid
+  productId        String?       @map("product_id") @db.Uuid
+  algorithmType    AlgorithmType @map("algorithm_type")
+  algorithmVersion String        @map("algorithm_version") @db.VarChar(32)
+  calculatedValue  Decimal?      @map("calculated_value") @db.Decimal(15, 4)
+  categoryLabel    String?       @map("category_label") @db.VarChar(32)
+  inputData        Json          @map("input_data")
+  metadata         Json
+  calculatedAt     DateTime      @default(now()) @map("calculated_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([userId, algorithmType, calculatedAt])
+  @@index([productId, algorithmType])
+  @@index([algorithmVersion])
+  @@map("algorithm_results")
+}
